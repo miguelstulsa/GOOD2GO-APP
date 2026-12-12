@@ -337,18 +337,19 @@ $('composer').addEventListener('submit', async e => {
 /* ---------------- Customer flow ---------------- */
 async function customerFlow() {
   role = 'customer';
-  const uid = await api.guest();
-  const chat = await api.getChat(uid).catch(() => null);
-  if (chat) return openChat(uid, 'Jeremy · Good 2 Go', 'Mobile mechanic · Tulsa');
   show('vStart');
+  let uid = null;
+  const signedIn = api.guest().then(id => { uid = id; return id; });
+  signedIn.then(id => api.getChat(id)).then(chat => { if (chat) openChat(uid, 'Jeremy · Good 2 Go', 'Mobile mechanic · Tulsa'); })
+    .catch(err => { console.error(err); showError(err); });
   $('startForm').addEventListener('submit', async e => {
     e.preventDefault();
     const p = Object.fromEntries(new FormData(e.target)); Object.keys(p).forEach(k => p[k] = p[k].trim());
     const st = $('startStatus');
     if (!p.name || !p.phone) { st.textContent = 'Please add your name and phone number.'; st.className = 'msg-status err'; return; }
     $('startBtn').disabled = true; st.textContent = 'Connecting…'; st.className = 'msg-status';
-    try { await api.startChat(uid, p); api.notify('start', uid, `${p.name} · ${p.vehicle || 'no vehicle given'}`); openChat(uid, 'Jeremy · Good 2 Go', 'Mobile mechanic · Tulsa'); }
-    catch (err) { console.error(err); st.textContent = 'Could not connect. Please call ' + CONFIG.businessPhoneText + '.'; st.className = 'msg-status err'; }
+    try { await signedIn; await api.startChat(uid, p); api.notify('start', uid, `${p.name} · ${p.vehicle || 'no vehicle given'}`); openChat(uid, 'Jeremy · Good 2 Go', 'Mobile mechanic · Tulsa'); }
+    catch (err) { console.error(err); st.textContent = 'Could not connect (' + (err.code || err.message) + '). Please call ' + CONFIG.businessPhoneText + '.'; st.className = 'msg-status err'; }
     finally { $('startBtn').disabled = false; }
   });
 }
@@ -386,7 +387,8 @@ function ownerInbox() {
 }
 async function ownerFlow() {
   role = 'owner';
-  api.onOwner(uid => uid ? ownerInbox() : show('vLogin'));
+  show('vLogin');
+  api.onOwner(uid => { if (uid) ownerInbox(); });
   $('loginForm').addEventListener('submit', async e => {
     e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); const st = $('loginStatus');
     st.textContent = 'Signing in…'; st.className = 'msg-status';
@@ -397,6 +399,15 @@ async function ownerFlow() {
   $('backBtn').addEventListener('click', () => { if (unsubMsgs) unsubMsgs(); activeChat = null; show('vInbox'); });
 }
 
+/* ---------------- Show errors on screen (so a screenshot tells us what's wrong) ---------------- */
+function showError(err) {
+  const b = $('demoBanner'); b.classList.remove('hidden');
+  b.style.background = '#4A1010'; b.style.color = '#FFD0CC';
+  b.textContent = 'Problem: ' + (err && (err.code || err.message) || err) + ' – please screenshot this.';
+}
+window.addEventListener('unhandledrejection', e => showError(e.reason));
+window.addEventListener('error', e => showError(e.error || e.message));
+
 /* ---------------- Start ---------------- */
 (async () => {
   const configured = !CONFIG.firebase.apiKey.startsWith('PASTE');
@@ -404,7 +415,7 @@ async function ownerFlow() {
   $('demoBanner').classList.toggle('hidden', !demo);
   if (!DEMO && !configured) $('demoBanner').textContent = 'Setup not finished – running the demo. Paste your Firebase settings into index.html.';
   try { api = demo ? demoBackend() : await firebaseBackend(); }
-  catch (err) { console.error(err); api = demoBackend(); $('demoBanner').classList.remove('hidden'); $('demoBanner').textContent = 'Could not reach the server – showing the demo.'; }
+  catch (err) { console.error(err); api = demoBackend(); showError(err); }
   OWNER_MODE ? ownerFlow() : customerFlow();
 })();
 </script>
